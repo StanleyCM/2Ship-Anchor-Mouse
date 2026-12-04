@@ -9,10 +9,12 @@ Download `2Ship-Anchor-Mouse-Win64.zip` from [Releases](https://github.com/Stanl
 1. Extract the ZIP into a new folder.
 2. Place a compatible, legally owned Majora's Mask ROM in that folder.
 3. Run `2ship.exe` and accept the ROM prompt to generate the game data on first launch.
-4. Press F1 and apply **Settings → Presets → PC Experience**. Check **Mouse Enabled** under **Settings → Controls** and **Free Look** under **Enhancements → Camera**.
+4. Press **Esc** to open the settings menu, then apply **Settings → Presets → PC Experience**. Check **Mouse Enabled** under **Settings → Controls** and **Free Look** under **Enhancements → Camera**.
 5. Close the menu and press F2 to toggle mouse capture.
 
 The ZIP includes the port's assets, controller database, and license notices. Running the game requires Windows 10 or 11 x64 and the compatible ROM.
+
+The default keyboard layout uses **WASD** for movement, **X** for A, **C** for B, and **Space** for Start. Use **Settings → Controls → Popout Bindings Window** to configure keyboard and mouse buttons.
 
 ## Build
 
@@ -23,6 +25,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Compilar-2Ship.ps1
 ```
 
 The script fetches the pinned base commit, applies the integration patch and initializes the upstream submodules. It builds the Release x64 executable and generates `2ship.o2r` with networking and Archipelago enabled. The `package` folder in the destination contains the ZIP and SHA-256 checksum. GitHub Actions uploads these files as a build artifact. Releases are published after gameplay testing.
+
+The pinned `0.12.0-AP` source commit reports `Archi Alpha (0.11.0)` inside the game. Use the GitHub release tag to identify this integration's version.
 
 ## Test
 

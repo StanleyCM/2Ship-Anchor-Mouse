@@ -5,7 +5,7 @@ index 29c6204d5..967d84bb3 100644
 @@ -658,6 +658,22 @@ void BenMenu::AddSettings() {
          .WindowName("2S2H Input Editor")
          .Options(ButtonOptions().Tooltip("Enables the separate Bindings Window.").Size(Sizes::Inline));
-
+ 
 +    AddWidget(path, "Mouse", WIDGET_SEPARATOR_TEXT);
 +    AddWidget(path, "Mouse Enabled", WIDGET_CVAR_CHECKBOX)
 +        .CVar("gSettings.EnableMouse")
@@ -44,7 +44,7 @@ index 29c6204d5..967d84bb3 100644
 +            "Prevents the mouse from moving the third-person camera, so only first-person aiming "
 +            "responds to the mouse."))
 +        .PreFunc([](WidgetInfo& info) { info.isHidden = mBenMenu->disabledMap.at(DISABLE_FOR_MOUSE_OFF).active; });
-
+ 
      path = { "Enhancements", "Cheats", SECTION_COLUMN_1 };
      AddSidebarEntry("Enhancements", "Cheats", 2);
 @@ -1126,15 +1148,35 @@ void BenMenu::AddEnhancements() {
@@ -127,7 +127,7 @@ index afffa8c91..eeb98f36d 100644
 --- a/mm/2s2h/BenGui/BenMenu.h
 +++ b/mm/2s2h/BenGui/BenMenu.h
 @@ -27,6 +27,9 @@ class BenMenu : public Ship::Menu {
-
+ 
    private:
      bool mMenuElementsInitialized = false;
 +
@@ -135,7 +135,7 @@ index afffa8c91..eeb98f36d 100644
 +    void SetVisibility(bool visible) override;
  };
  } // namespace BenGui
-
+ 
 diff --git a/mm/2s2h/BenGui/LocalMouseStateManager.cpp b/mm/2s2h/BenGui/LocalMouseStateManager.cpp
 new file mode 100644
 index 000000000..cd778f13c
@@ -349,25 +349,25 @@ index 29d873e00..09c5fa1be 100644
 --- a/mm/2s2h/BenPort.cpp
 +++ b/mm/2s2h/BenPort.cpp
 @@ -7,6 +7,7 @@
-
+ 
  #include <ship/resource/ResourceManager.h>
  #include <fast/Fast3dWindow.h>
 +#include <fast/Fast3dGui.h>
  #include <ship/resource/File.h>
  #include <ship/window/Window.h>
-
+ 
 @@ -114,6 +115,8 @@
  #include <ship/window/gui/resource/FontFactory.h>
  #include "2s2h/Enhancements/Audio/AudioCollection.h"
  #include "BenGui/BenInputEditorWindow.h"
 +#include "BenGui/LocalMouseStateManager.h"
 +#include "BenGui/MouseCapture.h"
-
+ 
  OTRGlobals* OTRGlobals::Instance;
  GameInteractor* GameInteractor::Instance;
 @@ -174,8 +177,9 @@ OTRGlobals::OTRGlobals() {
      context->InitConsole();
-
+ 
      auto benInputEditorWindow = std::make_shared<BenInputEditorWindow>("gWindows.BenInputEditor", "2S2H Input Editor");
 -    benFast3dWindow =
 -        std::make_shared<Fast::Fast3dWindow>(std::vector<std::shared_ptr<Ship::GuiWindow>>({ benInputEditorWindow }));
@@ -375,24 +375,24 @@ index 29d873e00..09c5fa1be 100644
 +        std::make_shared<Fast::Fast3dGui>(std::vector<std::shared_ptr<Ship::GuiWindow>>({ benInputEditorWindow })),
 +        std::make_shared<LocalMouseStateManager>());
      context->InitWindow(benFast3dWindow);
-
+ 
      BenGui::SetupMenu();
 @@ -642,6 +646,7 @@ void OTRGlobals::Initialize() {
      context->GetWindow()->SetAutoCaptureMouse(CVarGetInteger("gSettings.EnableMouse", 0) &&
                                                CVarGetInteger("gSettings.AutoCaptureMouse", 1));
      context->GetWindow()->SetForceCursorVisibility(CVarGetInteger("gSettings.CursorVisibility", 0));
 +    Mouse_SetForceCapture(CVarGetInteger("gSettings.ForceMouseCaptureOnStartup", 0), 1);
-
+ 
      context->InitAudio({ .SampleRate = 32000, .SampleLength = 1024, .DesiredBuffered = 1680 });
-
+ 
 @@ -969,6 +974,7 @@ extern "C" void InitOTR(int argc, char* argv[]) {
-
+ 
      std::shared_ptr<Ship::Config> conf = OTRGlobals::Instance->context->GetConfig();
      conf->RegisterVersionUpdater(std::make_shared<Ben::ConfigVersion1Updater>());
 +    conf->RegisterVersionUpdater(std::make_shared<Ben::ConfigVersion2Updater>());
      conf->RunVersionUpdates();
      Ship::Context::GetRawInstance()->GetConsoleVariables()->Save();
-
+ 
 diff --git a/mm/2s2h/Enhancements/Camera/FreeLook.cpp b/mm/2s2h/Enhancements/Camera/FreeLook.cpp
 index 7ce355de4..8d7312395 100644
 --- a/mm/2s2h/Enhancements/Camera/FreeLook.cpp
@@ -403,20 +403,20 @@ index 7ce355de4..8d7312395 100644
  #include "CameraUtils.h"
 +#include "2s2h/Mouse.h"
 +#include "2s2h/Enhancements/Controls/Mouse/MouseShieldAim.h"
-
+ 
  extern "C" {
  #include "macros.h"
 @@ -96,13 +98,34 @@ bool Camera_FreeLook(Camera* camera) {
-
+ 
      Camera_ResetActionFuncState(camera, camera->mode);
-
+ 
 -    f32 yawDiff = -sCamPlayState->state.input[0].cur.right_stick_x * 10.0f *
 -                  (CVarGetFloat("gEnhancements.Camera.RightStick.CameraSensitivity.X", 1.0f));
 -    f32 pitchDiff = sCamPlayState->state.input[0].cur.right_stick_y * 10.0f *
 -                    (CVarGetFloat("gEnhancements.Camera.RightStick.CameraSensitivity.Y", 1.0f));
 +    f32 yawDiff = -sCamPlayState->state.input[0].cur.right_stick_x * 10.0f;
 +    f32 pitchDiff = sCamPlayState->state.input[0].cur.right_stick_y * 10.0f;
-
+ 
 -    yaw += yawDiff * GameInteractor_InvertControl(GI_INVERT_CAMERA_RIGHT_STICK_X);
 -    pitch += pitchDiff * -GameInteractor_InvertControl(GI_INVERT_CAMERA_RIGHT_STICK_Y);
 +    // Disable mouse camera control when holding up a shield
@@ -444,12 +444,12 @@ index 7ce355de4..8d7312395 100644
 +        player->focusActor == NULL) {
 +        HandleShieldCameraControl(camera, (s16)yaw);
 +    }
-
+ 
      s16 maxPitch = DEG_TO_BINANG(CVarGetFloat("gEnhancements.Camera.FreeLook.MaxPitch", 72.0f));
      s16 minPitch = DEG_TO_BINANG(CVarGetFloat("gEnhancements.Camera.FreeLook.MinPitch", -49.0f));
 @@ -115,6 +138,7 @@ bool Camera_FreeLook(Camera* camera) {
      }
-
+ 
      f32 distTarget = CVarGetInteger("gEnhancements.Camera.FreeLook.MaxCameraDistance", roData->unk_04);
 +    // TODO: try with different transition
      f32 transitionSpeed = CVarGetInteger("gEnhancements.Camera.FreeLook.TransitionSpeed", 25);
@@ -457,7 +457,7 @@ index 7ce355de4..8d7312395 100644
      camera->dist = Camera_ScaledStepToCeilF(distTarget, camera->dist,
 @@ -152,11 +176,33 @@ bool Camera_FreeLook(Camera* camera) {
  }
-
+ 
  bool Camera_CanFreeLook(Camera* camera) {
 -    f32 camX = sCamPlayState->state.input[0].cur.right_stick_x * 10.0f;
 -    f32 camY = sCamPlayState->state.input[0].cur.right_stick_y * 10.0f;
@@ -1092,7 +1092,7 @@ index 04ed48e8f..b98c99b6e 100644
 +++ b/mm/2s2h/Enhancements/Equipment/ArrowCycle.cpp
 @@ -291,6 +291,7 @@ static void CycleToNextArrow(PlayState* play, Player* player) {
      }
-
+ 
      Player_InitItemAction(play, player, nextIA);
 +    player->heldItemId = (ItemId)GetBowItemForCycleType(nextType);
      UpdateEquippedBow(play, nextType);
@@ -1105,7 +1105,7 @@ index 92b4c8c74..5780af8ab 100644
 @@ -774,13 +774,21 @@ static void OnBombArrowInit(Actor* actor) {
          return;
      }
-
+ 
 -    if (IS_HELD_DPAD(player->heldItemButton)) {
 +    if (player->heldItemButton == EQUIP_SLOT_B) {
 +        // ActiveItemOnB route
@@ -1167,7 +1167,7 @@ index cb7febb82..c29e0ba9f 100644
          EquipSlot slot = (EquipSlot)va_arg(args, int);
          ItemId* item = va_arg(args, ItemId*);
 +        bool isDpad = (bool)va_arg(args, int);
-
+ 
          if (IsSongItem(*item)) {
              if (INV_CONTENT(ITEM_OCARINA_OF_TIME) != ITEM_OCARINA_OF_TIME ||
 diff --git a/mm/2s2h/GameInteractor/GameInteractor.cpp b/mm/2s2h/GameInteractor/GameInteractor.cpp
@@ -1177,7 +1177,7 @@ index 244b65549..66b14e6c5 100644
 @@ -201,6 +201,20 @@ void GameInteractor_ExecuteOnPlayerReleaseHeldActor(PlayState* play, Player* pla
      GameInteractor::Instance->ExecuteHooksForFilter<GameInteractor::OnPlayerReleaseHeldActor>(play, player, heldActor);
  }
-
+ 
 +void GameInteractor_ExecuteOnPlayerShieldControl(Player* player, PlayState* play, f32* xInput, f32* yInput,
 +                                                 bool* handled) {
 +    GameInteractor::Instance->ExecuteHooks<GameInteractor::OnPlayerShieldControl>(player, play, xInput, yInput,
@@ -1221,7 +1221,7 @@ index 1886c6c98..d221c77ba 100644
 +void GameInteractor_ExecuteOnPlayerDekuCharge(Player* player);
  void GameInteractor_ExecuteOnBossDefeated(s16 actorId);
  void GameInteractor_ExecuteOnPlayerSfx(u16 sfxId);
-
+ 
 diff --git a/mm/2s2h/GameInteractor/GameInteractor_HookTable.h b/mm/2s2h/GameInteractor/GameInteractor_HookTable.h
 index 2bbcdc507..3bdb43eb4 100644
 --- a/mm/2s2h/GameInteractor/GameInteractor_HookTable.h
@@ -1235,7 +1235,7 @@ index 2bbcdc507..3bdb43eb4 100644
 +DEFINE_HOOK(OnPlayerDekuCharge, (Player * player))
  DEFINE_HOOK(OnBossDefeated, (s16 actorId))
  DEFINE_HOOK(OnPlayerSfx, (u16 sfxId))
-
+ 
 diff --git a/mm/2s2h/GameInteractor/GameInteractor_VanillaBehavior.h b/mm/2s2h/GameInteractor/GameInteractor_VanillaBehavior.h
 index 8abd97598..5b1b37537 100644
 --- a/mm/2s2h/GameInteractor/GameInteractor_VanillaBehavior.h
@@ -1246,7 +1246,7 @@ index 8abd97598..5b1b37537 100644
      // - `*ItemId`
 +    // - `bool` (isDpad)
      VB_GET_ITEM_ON_BUTTON,
-
+ 
      // #### `result`
 @@ -2582,6 +2583,30 @@ typedef enum {
      // #### `args`
@@ -1277,7 +1277,7 @@ index 8abd97598..5b1b37537 100644
 +    // - `Player*` (player)
 +    VB_SHOULD_OVERSHOULDER_AIM,
  } GIVanillaBehavior;
-
+ 
  #endif
 diff --git a/mm/2s2h/Mouse.cpp b/mm/2s2h/Mouse.cpp
 new file mode 100644
@@ -1365,7 +1365,7 @@ index 9121944ce..41c04f1f5 100644
 @@ -656,6 +656,40 @@ nlohmann::json voyage3PresetJ = R"(
  }
  )"_json;
-
+ 
 +nlohmann::json pcExperiencePresetJ = R"(
 +{
 +    "CVars": {
@@ -1402,13 +1402,13 @@ index 9121944ce..41c04f1f5 100644
 +
  std::unordered_map<std::string, std::pair<nlohmann::json, std::set<std::string>>> presets = {};
  const std::filesystem::path presetsFolderPath(Ship::Context::GetPathRelativeToAppDirectory("presets", appShortName));
-
+ 
 @@ -665,6 +699,7 @@ void PresetManager_RefreshPresets() {
          { "Defaults (Everything Off)", { defaultsPresetJ, { "Developer Tools", "Enhancements", "HUD", "Rando" } } });
      presets.insert({ "Curated", { curatedPresetJ, { "Developer Tools", "Enhancements", "HUD" } } });
      presets.insert({ "Voyage 3", { voyage3PresetJ, { "Developer Tools", "Enhancements", "Rando" } } });
 +    presets.insert({ "PC Experience", { pcExperiencePresetJ, { "Enhancements" } } });
-
+ 
      // ensure the presets folder exists
      if (!std::filesystem::exists(presetsFolderPath)) {
 diff --git a/mm/2s2h/config/ConfigUpdaters.cpp b/mm/2s2h/config/ConfigUpdaters.cpp
@@ -1417,15 +1417,15 @@ index 6bad54953..87e174c72 100644
 +++ b/mm/2s2h/config/ConfigUpdaters.cpp
 @@ -1,5 +1,6 @@
  #include "2s2h/config/ConfigUpdaters.h"
-
+ 
 +#include "2s2h/BenGui/Notification.h"
  #include "2s2h/Enhancements/Enhancements.h"
  #include "2s2h/Enhancements/Trackers/DisplayOverlay.h"
-
+ 
 @@ -73,6 +74,24 @@ static void MigrateWarpPoints(Ship::Config* conf) {
      }
  }
-
+ 
 +static void MigrateGreatFairySwordBButton(Ship::Config* conf) {
 +    if (!conf->GetNestedJson().contains("CVars")) {
 +        return;
@@ -1446,11 +1446,11 @@ index 6bad54953..87e174c72 100644
 +
  ConfigVersion1Updater::ConfigVersion1Updater() : ConfigVersionUpdater(1) {
  }
-
+ 
 @@ -82,4 +101,11 @@ void ConfigVersion1Updater::Update(Ship::Config* conf) {
      MigrateWarpPoints(conf);
  }
-
+ 
 +ConfigVersion2Updater::ConfigVersion2Updater() : ConfigVersionUpdater(2) {
 +}
 +
@@ -1466,7 +1466,7 @@ index 509eafa2f..eefac4d52 100644
 @@ -8,4 +8,10 @@ class ConfigVersion1Updater final : public Ship::ConfigVersionUpdater {
      void Update(Ship::Config* conf) override;
  };
-
+ 
 +class ConfigVersion2Updater final : public Ship::ConfigVersionUpdater {
 +  public:
 +    ConfigVersion2Updater();
@@ -1494,17 +1494,17 @@ index f0e57daae..ebdb28098 100644
 @@ -35,6 +35,7 @@
  #include "PR/controller.h"
  #include "PR/os_motor.h"
-
+ 
 +#include "2s2h/Mouse.h"
  #include "controller.h"
  #include "fault.h"
  #include <stdio.h>
 @@ -606,6 +607,7 @@ void PadMgr_HandleRetrace(void) {
-
+ 
      // Begin reading controller data
      osContStartReadData(serialEventQueue);
 +    Mouse_Update();
-
+ 
      // Execute rumble callback
      if (sPadMgrInstance->rumbleRetraceCallback != NULL) {
 diff --git a/mm/src/code/z_player_lib.c b/mm/src/code/z_player_lib.c
@@ -1513,7 +1513,7 @@ index 83128d61d..2a2de75aa 100644
 +++ b/mm/src/code/z_player_lib.c
 @@ -780,7 +780,7 @@ ItemId Player_Dpad_GetItemOnButton(PlayState* play, Player* player, DpadEquipSlo
      }
-
+ 
      ItemId item = DPAD_BTN_ITEM(slot);
 -    GameInteractor_Should(VB_GET_ITEM_ON_BUTTON, item, slot, &item);
 +    GameInteractor_Should(VB_GET_ITEM_ON_BUTTON, item, slot, &item, true);
@@ -1523,28 +1523,28 @@ index 83128d61d..2a2de75aa 100644
 @@ -793,7 +793,7 @@ ItemId Player_GetItemOnButton(PlayState* play, Player* player, EquipSlot slot) {
      if (slot == EQUIP_SLOT_B) {
          ItemId item = Inventory_GetBtnBItem(play);
-
+ 
 -        GameInteractor_Should(VB_GET_ITEM_ON_BUTTON, item, slot, &item);
 +        GameInteractor_Should(VB_GET_ITEM_ON_BUTTON, item, slot, &item, false);
-
+ 
          if (item >= ITEM_FD) {
              return item;
 @@ -819,20 +819,20 @@ ItemId Player_GetItemOnButton(PlayState* play, Player* player, EquipSlot slot) {
-
+ 
      if (slot == EQUIP_SLOT_C_LEFT) {
          ItemId item = C_BTN_ITEM(EQUIP_SLOT_C_LEFT);
 -        GameInteractor_Should(VB_GET_ITEM_ON_BUTTON, item, slot, &item);
 +        GameInteractor_Should(VB_GET_ITEM_ON_BUTTON, item, slot, &item, false);
          return item;
      }
-
+ 
      if (slot == EQUIP_SLOT_C_DOWN) {
          ItemId item = C_BTN_ITEM(EQUIP_SLOT_C_DOWN);
 -        GameInteractor_Should(VB_GET_ITEM_ON_BUTTON, item, slot, &item);
 +        GameInteractor_Should(VB_GET_ITEM_ON_BUTTON, item, slot, &item, false);
          return item;
      }
-
+ 
      // EQUIP_SLOT_C_RIGHT
      {
          ItemId item = C_BTN_ITEM(EQUIP_SLOT_C_RIGHT);
@@ -1563,23 +1563,23 @@ index 1ea1c87fd..79b4135e2 100644
  #include "2s2h/CustomMessage/CustomMessage.h"
 +#include "2s2h/Mouse.h"
  #include <libultraship/bridge/consolevariablebridge.h>
-
+ 
  void Player_Init(Actor* thisx, PlayState* play);
 @@ -5630,6 +5631,10 @@ s32 Player_CanSpinAttack(Player* this) {
          return false;
      }
-
+ 
 +    if (GameInteractor_Should(VB_SHOULD_QUICKSPIN, false, sp3C)) {
 +        return true;
 +    }
 +
      iter = &this->controlStickSpinAngles[0];
      iter2 = &sp3C[0];
-
+ 
 @@ -8723,8 +8728,12 @@ void func_8083A98C(Actor* thisx, PlayState* play2) {
              s16 inputX;
              s16 newYaw; // from base position shape.rot.y
-
+ 
 -            // Pitch:
              inputY = sPlayerControlInput->rel.stick_y * 4;
 +            inputX = sPlayerControlInput->rel.stick_x * -4;
@@ -1592,7 +1592,7 @@ index 1ea1c87fd..79b4135e2 100644
              thisx->focus.rot.x += CLAMP(inputY, -0x12C, 0x12C);
 @@ -8732,7 +8741,6 @@ void func_8083A98C(Actor* thisx, PlayState* play2) {
              thisx->focus.rot.x = CLAMP(thisx->focus.rot.x, -0x2EE0, 0x2EE0);
-
+ 
              // Yaw: shape.rot.y is used as a fixed starting position
 -            inputX = sPlayerControlInput->rel.stick_x * -4;
              inputX *= GameInteractor_InvertControl(GI_INVERT_TELESCOPE_X);
@@ -1613,7 +1613,7 @@ index 1ea1c87fd..79b4135e2 100644
 @@ -13536,6 +13547,12 @@ s32 Ship_HandleFirstPersonAiming(PlayState* play, Player* this, s32 arg2) {
          gyroX = sPlayerControlInput->cur.gyro_y * 720; // -40 to 40, avg -4 to 4
          gyroY = sPlayerControlInput->cur.gyro_x * 720; // -20 to 20, avg -2 to 2
-
+ 
 +        if (Mouse_IsCaptured() && CVarGetInteger("gSettings.EnableMouse", 0)) {
 +            MouseCoords mouseDelta = Mouse_GetDelta();
 +            gyroX -= mouseDelta.x * 12.0f;
@@ -1622,9 +1622,9 @@ index 1ea1c87fd..79b4135e2 100644
 +
          gyroX *= GameInteractor_InvertControl(GI_INVERT_FIRST_PERSON_GYRO_X);
          gyroY *= -GameInteractor_InvertControl(GI_INVERT_FIRST_PERSON_GYRO_Y);
-
+ 
 @@ -15323,6 +15340,13 @@ void Player_Action_18(Player* this, PlayState* play) {
-
+ 
          xStick *= GameInteractor_InvertControl(GI_INVERT_SHIELD_X);
          yStick *= GameInteractor_InvertControl(GI_INVERT_SHIELD_Y);
 +
@@ -1636,11 +1636,11 @@ index 1ea1c87fd..79b4135e2 100644
 +
          var_a1 = (yStick * Math_CosS(temp_a0)) + (Math_SinS(temp_a0) * xStick);
          temp_ft5 = (xStick * Math_CosS(temp_a0)) - (Math_SinS(temp_a0) * yStick);
-
+ 
 @@ -15337,6 +15361,7 @@ void Player_Action_18(Player* this, PlayState* play) {
          this->upperLimbRot.x = this->actor.focus.rot.x;
          Math_ScaledStepToS(&this->upperLimbRot.y, temp_ft5, var_a3);
-
+ 
 +    skipShieldAim:
          if (this->av1.actionVar1 != 0) {
              if (!func_808401F4(play, this)) {
@@ -1657,7 +1657,7 @@ index 1ea1c87fd..79b4135e2 100644
                Player_FriendlyLockOnOrParallel(this) || (!func_800B7128(this) && !func_8082EF20(this))))) ||
 @@ -19328,6 +19354,9 @@ void func_80855F9C(PlayState* play, Player* this) {
      s16 yawTarget;
-
+ 
      this->stateFlags2 |= PLAYER_STATE2_20;
 +
 +    GameInteractor_ExecuteOnPlayerDekuCharge(this);
