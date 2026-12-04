@@ -1,0 +1,44 @@
+name: Build Windows x64
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build patched 2Ship
+        shell: pwsh
+        run: ./Compilar-2Ship.ps1 -Destination "${{ runner.temp }}/2ship-build" -Jobs 4
+      - name: Collect the distributable
+        shell: pwsh
+        run: |
+          $zips = @(Get-ChildItem -LiteralPath "${{ runner.temp }}/2ship-build/package" -Filter "*.zip" -File)
+          if ($zips.Count -ne 1) { throw "Expected exactly one distributable; found $($zips.Count)." }
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          Copy-Item -LiteralPath $zips[0].FullName -Destination dist/2Ship-Anchor-Mouse-Win64.zip
+          $hash = Get-FileHash dist/2Ship-Anchor-Mouse-Win64.zip -Algorithm SHA256
+          "$($hash.Hash.ToLowerInvariant())  2Ship-Anchor-Mouse-Win64.zip" | Set-Content dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 2Ship-Anchor-Mouse-Win64
+          path: dist/
+          if-no-files-found: error
+      - name: Publish experimental release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release create "build-${{ github.run_number }}-${{ github.run_attempt }}" dist/2Ship-Anchor-Mouse-Win64.zip dist/SHA256SUMS.txt --target "${{ github.sha }}" --prerelease --title "Experimental Windows build ${{ github.run_number }}.${{ github.run_attempt }}" --notes "Automated compilation of Archi Alpha 0.12.0-AP with Mouse Camera Controls #922. Compiled, but gameplay and multiplayer compatibility require manual testing. No ROM included."
+          if ($LASTEXITCODE -ne 0) { throw "Release publishing failed." }
