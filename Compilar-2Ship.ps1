@@ -70,11 +70,13 @@ try {
     New-Item -ItemType Directory -Path $licenses | Out-Null
     Copy-Item -LiteralPath (Join-Path $source "LICENSE") -Destination (Join-Path $licenses "2Ship2Harkinian.txt")
     $submodules = @("libultraship", "OTRExporter", "ZAPDTR", "subprojects/apclientpp", "subprojects/asio/asio", "subprojects/valijson", "subprojects/websocketpp", "subprojects/wswrap")
-    foreach ($submodule in $submodules) {
-        Get-ChildItem -LiteralPath (Join-Path $source $submodule) -File |
+    $dependencyDirs = @($submodules | ForEach-Object { Get-Item -LiteralPath (Join-Path $source $_) })
+    $dependencyDirs += Get-ChildItem -Path "$build/_deps/*-src" -Directory
+    foreach ($dependency in $dependencyDirs) {
+        Get-ChildItem -LiteralPath $dependency.FullName -File |
             Where-Object Name -Match '^(COPYING|LICEN[CS]E|NOTICE)([._].+)?$' |
             ForEach-Object {
-                $notice = "$(Split-Path -Leaf $submodule)-$($_.Name).txt"
+                $notice = "$($dependency.Name)-$($_.Name).txt"
                 Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $licenses $notice)
             }
     }
