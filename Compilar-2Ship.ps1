@@ -13,7 +13,7 @@ function Find-Tool([string]$Name, [string[]]$Candidates) {
     foreach ($candidate in $Candidates) {
         if ($candidate -and (Test-Path -LiteralPath $candidate)) { return $candidate }
     }
-    throw "Missing $Name. Install the prerequisite listed in README.txt."
+    throw "Missing $Name. Install the prerequisite listed in README.md."
 }
 $git = Find-Tool "git.exe" @("$env:ProgramFiles\Git\cmd\git.exe")
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -25,8 +25,6 @@ if (-not $vsInstall) {
     throw "Missing Visual Studio 2022 C++ tools (Desktop development with C++, MSVC v143 and Windows SDK)."
 }
 $cmake = Find-Tool "cmake.exe" @("$env:ProgramFiles\CMake\bin\cmake.exe", "$vsInstall\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe")
-$cpack = Join-Path (Split-Path -Parent $cmake) "cpack.exe"
-if (!(Test-Path -LiteralPath $cpack)) { throw "CPack is missing." }
 $python = Find-Tool "python.exe" @()
 Run $python @("--version")
 Run $cmake @("--version")
@@ -39,6 +37,7 @@ if (Test-Path -LiteralPath $Destination) {
 New-Item -ItemType Directory -Path $Destination | Out-Null
 $source = Join-Path $Destination "source"
 $build = Join-Path $Destination "build"
+$staging = Join-Path $Destination "staging"
 $package = Join-Path $Destination "package"
 $base = "9f5f1da7081ce0866c61f8059016322a62060582"
 Write-Host "[1/5] Downloading the exact Archi Alpha 0.12.0-AP source..."
@@ -52,20 +51,47 @@ try {
     Run $git @("apply",$patch)
     Run $git @("diff","--check")
     Write-Host "[2/5] Downloading exact upstream submodules..."
-    Run $git @("-c","core.longpaths=true","submodule","update","--init","--recursive")
+    Run $git @("-c","core.longpaths=true","submodule","update","--init","--recursive","--jobs","$Jobs")
     Write-Host "[3/5] Configuring Windows x64 with networking and Archipelago enabled..."
-    Run $cmake @("-S",$source,"-B",$build,"-G","Visual Studio 17 2022","-T","v143","-A","x64","-DCMAKE_BUILD_TYPE=Release","-DSKIP_NETWORKING=OFF","-DBUILD_ARCHIPELAGO=ON","-DPython3_EXECUTABLE=$python")
+    $vcpkg = Join-Path $build "vcpkg"
+    Run $cmake @("-S",$source,"-B",$build,"-G","Visual Studio 17 2022","-T","v143","-A","x64","-DCMAKE_BUILD_TYPE=Release","-DSKIP_NETWORKING=OFF","-DBUILD_ARCHIPELAGO=ON","-DPython3_EXECUTABLE=$python","-DVCPKG_ROOT=$vcpkg")
     Write-Host "[4/5] Building custom port assets and Release executable..."
     Run $cmake @("--build",$build,"--config","Release","--target","Generate2ShipOtr","--parallel","$Jobs")
     Run $cmake @("--build",$build,"--config","Release","--parallel","$Jobs")
     Write-Host "[5/5] Packaging the Windows build..."
+    Run $cmake @("--install",$build,"--config","Release","--component","2s2h","--prefix",$staging)
+    $requiredFiles = @("2ship.exe", "2ship.o2r", "gamecontrollerdb.txt", "assets/Config_N64_US.xml", "assets/Config_GC_US.xml")
+    foreach ($file in $requiredFiles) {
+        $item = Get-Item -LiteralPath (Join-Path $staging $file)
+        if ($item.PSIsContainer -or $item.Length -eq 0) { throw "Invalid package file: $file" }
+    }
+
+    $licenses = Join-Path $staging "licenses"
+    New-Item -ItemType Directory -Path $licenses | Out-Null
+    Copy-Item -LiteralPath (Join-Path $source "LICENSE") -Destination (Join-Path $licenses "2Ship2Harkinian.txt")
+    $submodules = @("libultraship", "OTRExporter", "ZAPDTR", "subprojects/apclientpp", "subprojects/asio/asio", "subprojects/valijson", "subprojects/websocketpp", "subprojects/wswrap")
+    foreach ($submodule in $submodules) {
+        Get-ChildItem -LiteralPath (Join-Path $source $submodule) -File |
+            Where-Object Name -Match '^(COPYING|LICEN[CS]E|NOTICE)([._].+)?$' |
+            ForEach-Object {
+                $notice = "$(Split-Path -Leaf $submodule)-$($_.Name).txt"
+                Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $licenses $notice)
+            }
+    }
+    Get-ChildItem -Path "$vcpkg/installed/x64-windows-static/share/*/copyright" -File |
+        ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $licenses "vcpkg-$($_.Directory.Name).txt")
+        }
+
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot "README.md") -Destination (Join-Path $staging "2Ship-Anchor-Mouse.txt")
     New-Item -ItemType Directory -Path $package | Out-Null
-    Push-Location $build
-    try { Run $cpack @("-G","ZIP","-C","Release","-B",$package) }
-    finally { Pop-Location }
-    $archives = @(Get-ChildItem -LiteralPath $package -Filter "*.zip" -File)
-    if ($archives.Count -eq 0) { throw "No distributable ZIP was created." }
-    $archives | Select-Object FullName, Length | Format-Table -AutoSize
-    Write-Host "Build completed. Extract a ZIP into a separate game folder and test both features."
+    $archiveName = "2Ship-Anchor-Mouse-Win64.zip"
+    $archive = Join-Path $package $archiveName
+    $packageFiles = Get-ChildItem -LiteralPath $staging | Where-Object Name -NE "debug"
+    Compress-Archive -LiteralPath $packageFiles.FullName -DestinationPath $archive
+    $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+    "$hash  $archiveName" | Set-Content -LiteralPath (Join-Path $package "SHA256SUMS.txt") -Encoding ascii
+    Write-Host "Built $archive"
+    Write-Host "SHA-256 $hash"
 }
 finally { Pop-Location }

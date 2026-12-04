@@ -4,7 +4,15 @@ Experimental integration of [Archi Alpha 0.12.0-AP](https://github.com/garrettjo
 
 ## Download
 
-Check **Releases** for the automated Windows x64 builds. Use the ZIP and verify its SHA-256 checksum. Releases are marked experimental: a successful build does not guarantee gameplay or network stability. No ROM or save files are included.
+Download `2Ship-Anchor-Mouse-Win64.zip` from [Releases](https://github.com/StanleyCM/2Ship-Anchor-Mouse/releases). Compare the result of `Get-FileHash .\2Ship-Anchor-Mouse-Win64.zip -Algorithm SHA256` with `SHA256SUMS.txt` before extracting.
+
+1. Extract the ZIP into a new folder.
+2. Place a compatible, legally owned Majora's Mask ROM in that folder.
+3. Run `2ship.exe` and accept the ROM prompt to generate the game data on first launch.
+4. Press F1 and apply **Settings → Presets → PC Experience**. Check **Mouse Enabled** under **Settings → Controls** and **Free Look** under **Enhancements → Camera**.
+5. Close the menu and press F2 to toggle mouse capture.
+
+The ZIP includes the port's assets, controller database, and license notices. Running the game requires Windows 10 or 11 x64 and the compatible ROM.
 
 ## Build
 
@@ -14,17 +22,13 @@ Windows 10/11 x64 with Git, Python 3, CMake 3.26+, and Visual Studio 2022 with t
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Compilar-2Ship.ps1
 ```
 
-The script fetches a pinned base commit, validates/applies the integration patch, initializes upstream submodules, builds with networking and Archipelago enabled, and packages a Release ZIP in the new destination.
+The script fetches the pinned base commit, applies the integration patch and initializes the upstream submodules. It builds the Release x64 executable and generates `2ship.o2r` with networking and Archipelago enabled. The `package` folder in the destination contains the ZIP and SHA-256 checksum. GitHub Actions uploads these files as a build artifact. Releases are published after gameplay testing.
 
 ## Test
 
-1. Extract the built ZIP into a new game directory.
-2. Use your legally owned compatible Majora's Mask ROM to generate the required data.
-3. Press F1, enable **Settings → Controls → Mouse Enabled**, and enable **Enhancements → Camera → Free Look** (or apply **Settings → Presets → PC Experience**).
-4. Close the menu and press F2 if mouse capture is not active.
-5. Open **Network → Anchor** and join the same room as another player using the same build.
-
-The original Anchor limitations remain. The integration patch was checked against the exact upstream tag; Windows compilation, gameplay, and multiplayer tests must still be verified.
+1. Start a game and check camera movement, sensitivity, and first-person aiming with mouse capture active.
+2. From the file selection screen, open **Network → Anchor**. Use the same server, Room ID, and Team ID in two installations. Enable Anchor and load the same area to check that the players can see each other and still move the camera.
+3. Open **Network → Archipelago** to check that its settings load. Disable Anchor item syncing if using Anchor and Archipelago in the same session.
 
 ## Credits
 
